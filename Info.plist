@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleName</key><string>SoundBlr</string>
+	<key>CFBundleDisplayName</key><string>SoundBlr</string>
+	<key>CFBundleIdentifier</key><string>local.soundblur</string>
+	<key>CFBundleExecutable</key><string>SoundBlr</string>
+	<key>CFBundlePackageType</key><string>APPL</string>
+	<key>CFBundleShortVersionString</key><string>1.0</string>
+	<key>CFBundleVersion</key><string>3</string>
+	<key>LSMinimumSystemVersion</key><string>14.2</string>
+	<key>LSUIElement</key><true/>
+	<key>CFBundleIconFile</key><string>AppIcon</string>
+	<key>NSHighResolutionCapable</key><true/>
+	<key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
+	<key>NSHumanReadableCopyright</key><string>© 2026 Piranesi</string>
+	<key>NSAudioCaptureUsageDescription</key><string>SoundBlr listens to the apps you pick so it can play them back softened, with the lyrics blurred. Audio never leaves your Mac.</string>
+</dict>
+</plist>

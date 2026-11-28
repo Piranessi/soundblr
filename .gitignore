@@ -1,0 +1,12 @@
+# Build products
+*.app/
+build/
+dist/
+
+# Private working notes, reviews and design drafts: not part of the public repository
+CHANGES.md
+SELLING.md
+design/
+reviews/
+
+.DS_Store
