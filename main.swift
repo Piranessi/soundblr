@@ -68,6 +68,7 @@ final class DSP {
     var livePeak: Float = 0          // the same, read a few times a second while the popover is open
 
     private var smoothed: Float = -1
+    private var dryMix: Float = 0    // 0 = the processed sound, 1 = the app's own samples, untouched
     // Two cascaded biquads per channel = 24 dB/oct Butterworth low-pass.
     private var co = [Float](repeating: 0, count: 10)      // b0 b1 b2 a1 a2 × 2 stages
     private let z: UnsafeMutablePointer<Float>             // 2 ch × 2 stages × 2 states
@@ -96,7 +97,7 @@ final class DSP {
         for (k, b) in apBuf.enumerated() { b.update(repeating: 0, count: apLen[k]) }
         combIdx.update(repeating: 0, count: 4); apIdx.update(repeating: 0, count: 2)
         combLP.update(repeating: 0, count: 4)
-        smoothed = -1
+        smoothed = -1; dryMix = 0
     }
 
     private func updateCoefficients(_ hz: Float) {
@@ -149,6 +150,10 @@ final class DSP {
 
         let width: Float = widthOn ? self.width : 1, wet: Float = reverbOn ? reverb : 0, gain = silenced ? 0 : self.gain
         let feedback = min(0.95, decay), damp: Float = 0.35
+        // Every slider at zero (and the filter's glide finished): nothing is left to do to the sound, so
+        // the app's own samples go out as they came in. A 10 ms crossfade covers the change either way.
+        let clean = target >= 20000 && smoothed > 19900 && wet == 0 && width >= 1
+        let dryTarget: Float = clean ? 1 : 0, dryStep = 1 / (0.01 * sampleRate)
         var pin: Float = 0, pout: Float = 0
 
         co.withUnsafeBufferPointer { cb in
@@ -177,8 +182,15 @@ final class DSP {
                     rev = y
                 }
 
-                let ol = limit(lowpass(mid + side + rev * wet, 0, c) * gain)
-                let or = limit(lowpass(mid - side + rev * wet, 1, c) * gain)
+                var ol = limit(lowpass(mid + side + rev * wet, 0, c) * gain)
+                var or = limit(lowpass(mid - side + rev * wet, 1, c) * gain)
+                if dryMix != dryTarget { dryMix = dryTarget > dryMix ? min(1, dryMix + dryStep) : max(0, dryMix - dryStep) }
+                if dryMix > 0 {
+                    // The filter and reverb above keep running unheard, so they are warm when a slider moves.
+                    let dl = gain > 1 ? limit(l * gain) : l * gain, dr = gain > 1 ? limit(r * gain) : r * gain
+                    ol = dryMix >= 1 ? dl : ol + (dl - ol) * dryMix
+                    or = dryMix >= 1 ? dr : or + (dr - or) * dryMix
+                }
                 outL[i * outStride] = ol
                 outR[i * outStride] = or
                 pout = max(pout, abs(ol), abs(or))
@@ -437,9 +449,10 @@ let params: [Param] = [
           format: { String(format: "%.0f%%", $0 / 0.6 * 100) }, set: { $0.reverb = $1 }, toggle: { $0.reverbOn = $1 }),
     Param(key: "decay", title: "Reverb Length", lo: 0.5, hi: 0.93, log: false,
           format: { String(format: "%.0f%%", ($0 - 0.5) / 0.43 * 100) }, set: { $0.decay = $1 }),
-    // 100% is the song's own stereo, 0% is mono. It has no off state: at 100% it changes nothing.
-    Param(key: "width", title: "Stereo Width", lo: 0, hi: 1, log: false,
-          format: { String(format: "%.0f%%", $0 * 100) }, set: { $0.width = $1 }),
+    // Shown as how far the stereo is narrowed: 0% is the song's own stereo, 100% is mono. It is still
+    // saved as a width (1 = untouched), so presets saved before the slider was turned round sound the same.
+    Param(key: "width", title: "Narrow Stereo", lo: 1, hi: 0, log: false,
+          format: { String(format: "%.0f%%", (1 - $0) * 100) }, set: { $0.width = $1 }, toggle: { $0.widthOn = $1 }),
     Param(key: "gain", title: "Volume", lo: 0, hi: 1.5, log: false,
           format: { String(format: "%.0f%%", $0 * 100) }, set: { $0.gain = $1 }),
 ]
@@ -451,11 +464,14 @@ struct Preset: Equatable {
     var values: [Float]     // in `presetKeys` order
 }
 let presetKeys = ["cutoff", "reverb", "decay", "width"]
+/// Every slider at zero: the sound is left alone. For sending an app to another speaker and nothing else.
+let cleanPreset = Preset(name: "Clean", values: [8000, 0, 0.5, 1])
 /// The presets a new install starts with. All of them can be changed, renamed or deleted.
 let builtInPresets = [
     Preset(name: "Soft", values: [600, 0.19, 0.80, 0.45]),
     Preset(name: "Heavy", values: [300, 0.24, 0.70, 0.12]),
     Preset(name: "Airy", values: [1400, 0.50, 0.92, 0.90]),
+    cleanPreset,
 ]
 /// Names earlier versions saved, and what those presets are called now.
 let oldPresetNames = ["Next room": "Soft", "Party bathroom": "Heavy", "Empty mall": "Airy", "My sound": "My Preset",
@@ -1460,6 +1476,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     /// The preset one app plays with by itself (its place in the list), or nil while it follows the selected one.
+    /// True when a preset leaves the sound alone: its sliders are all at zero. (Reverb Length is not
+    /// counted: with Reverb at zero there is nothing for it to lengthen.)
+    func isClean(_ k: Int) -> Bool {
+        guard presetList.indices.contains(k) else { return false }
+        return zip(presetKeys, presetList[k].values).allSatisfy { key, v in
+            guard key != "decay", let p = params.first(where: { $0.key == key }) else { return true }
+            return p.position(of: v) <= 0.005
+        }
+    }
+
     func ownPreset(of app: String) -> Int? {
         guard let n = appPresets[app] else { return nil }
         return presetList.firstIndex { $0.name == n }
@@ -1489,6 +1515,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 guard let n = r["name"] as? String, let v = r["values"] as? [NSNumber], v.count == presetKeys.count else { return nil }
                 return Preset(name: oldPresetNames[n] ?? n, values: v.map(\.floatValue))
             }
+        }
+        // "Clean" arrived in 1.1. Installs that saved their presets before then are given it once.
+        if !d.bool(forKey: "addedClean") {
+            d.set(true, forKey: "addedClean")
+            if !presetList.isEmpty, !presetList.contains(where: { $0.name == cleanPreset.name }) { presetList.append(cleanPreset) }
         }
         if presetList.isEmpty {
             let cur = presetKeys.map { d.float(forKey: $0) }
@@ -1783,7 +1814,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             let places = Set(heard.map { setting(for: $0) })
             var place = ""
             if places.count == 1, let uid = places.first, !uid.isEmpty, !gone.contains(uid) { place = " on \(name(of: uid))" }
-            status = "Blurring \(names(heard))" + place
+            let untouched = heard.allSatisfy { isClean(ownPreset(of: $0) ?? sharedPreset) }
+            status = "\(untouched ? "Playing" : "Blurring") \(names(heard))" + place
         } else {
             status = "Waiting for sound from \(names(usable, waiting: true))"
         }

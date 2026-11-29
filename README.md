@@ -9,8 +9,9 @@ Made with Claude for macOS 27.2.1
 ## What it does
 
 - Blurs only the apps you switch on. Everything else plays as normal.
-- Three presets (Soft, Heavy and Airy), and four sliders to make your own: Blur, Reverb, Reverb Length and Stereo Width.
+- Four presets (Soft, Heavy, Airy and Clean), and four sliders to make your own: Blur, Reverb, Reverb Length and Narrow Stereo.
 - Each app can have its own preset and its own speaker.
+- With every slider at zero, which is what the Clean preset is, an app's sound is passed through unchanged. That makes SoundBlr a plain per-app speaker switch as well.
 - One switch turns it on and off. So does Control-Option-B.
 - No network access. Nothing is recorded or saved.
 
